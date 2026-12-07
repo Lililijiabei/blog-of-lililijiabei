@@ -1,0 +1,79 @@
+name: Deploy to Cloudflare Workers
+
+# 用 GitHub Actions 自己构建 + 部署，不再依赖 Cloudflare 那个会静默失败的自动构建。
+# 需要先在仓库里配置两个 Secrets（Settings → Secrets and variables → Actions）：
+#   CLOUDFLARE_API_TOKEN  —— Cloudflare API 令牌（权限：Account → Workers Scripts → Edit）
+#   CLOUDFLARE_ACCOUNT_ID —— Cloudflare 账户 ID（9d177a6821343bd0e75ab0d22e89cadf）
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      skip_build:
+        description: "跳过构建，直接部署现有 dist（一般不用勾）"
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-cloudflare
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build & Deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 检查部署密钥是否已配置
+        run: |
+          if [ -z "${{ secrets.CLOUDFLARE_API_TOKEN }}" ] || [ -z "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" ]; then
+            echo "::error::缺少部署密钥：请在 Settings → Secrets and variables → Actions 添加 CLOUDFLARE_API_TOKEN 和 CLOUDFLARE_ACCOUNT_ID"
+            exit 1
+          fi
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.14.4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        if: ${{ !inputs.skip_build }}
+        run: pnpm build
+
+      - name: Deploy to Cloudflare Workers
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          command: deploy
+
+      - name: 线上冒烟检查
+        run: |
+          for i in 1 2 3 4 5; do
+            code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 https://lililijiabei.wanshushan.top/ || true)
+            echo "尝试 $i：首页 HTTP $code"
+            if [ "$code" = "200" ]; then
+              curl -sS --max-time 20 https://lililijiabei.wanshushan.top/murmurs/ | grep -q "碎碎念" \
+                && echo "✅ 线上碎碎念页正常" && exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::线上检查未通过，请查看上面的日志"
+          exit 1

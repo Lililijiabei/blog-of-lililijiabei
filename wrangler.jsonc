@@ -1,0 +1,11 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Worker 名称必须与 Cloudflare 上已有的那个保持一致，
+	// 自定义域名 lililijiabei.wanshushan.top 绑在这个 Worker 上，换名字会变成新建一个 Worker。
+	"name": "blog-of-lililijiabei",
+	"compatibility_date": "2026-12-01",
+	// Astro 构建产物是纯静态文件，直接把 dist 上传为 Workers 静态资源
+	"assets": {
+		"directory": "./dist"
+	}
+}
